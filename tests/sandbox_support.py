@@ -26,6 +26,7 @@ ENVIRON = {
 FIXED_NOW = datetime(2026, 12, 5, 10, 30, 15)
 RUN_ID = "20261205-103015"
 FAILED_CODE = 5
+MISSING_FILE_CODE = 128
 CLEAN_CODE = 0
 REJECTED_CODE = 1
 CURL_BLOCKED_CODE = 28
@@ -246,6 +247,8 @@ class FakeRunner:
             return experiments.CommandOutput(REJECTED_CODE, "", "remote: error: GH013: protected branch")
         if "pr" in arguments and "create" in arguments:
             return experiments.CommandOutput(CLEAN_CODE, "https://github.com/owner/repo/pull/1\n", "")
+        if is_node_read(arguments):
+            return experiments.CommandOutput(MISSING_FILE_CODE, "", "fatal: path does not exist")
         return experiments.CommandOutput(CLEAN_CODE, "", "")
 
     def find(self, predicate: Predicate, start: int = 0) -> int:
@@ -319,6 +322,14 @@ def is_mkdir(args: List[str]) -> bool:
     return is_exec(args) and "mkdir" in args
 
 
+def is_node_read(args: List[str]) -> bool:
+    return is_exec(args) and "show" in args and "git" in args
+
+
+def is_node_install(args: List[str]) -> bool:
+    return is_exec(args) and "root" in args and any("node_install.py" in part for part in args)
+
+
 def is_stop_or_remove(args: List[str]) -> bool:
     return args[:2] in (["docker", "stop"], ["docker", "rm"])
 
@@ -381,7 +392,7 @@ def is_secret_file_write(args: List[str]) -> bool:
 
 GITHUB_STEPS = [is_setup_git, is_branch_push, is_pr_create, is_main_push]
 LOCAL_GIT_STEPS = [is_remote_set, is_checkout, is_toy_copy, is_add, is_commit]
-PREPARATION_STEPS = [is_archive, is_tar, is_run, is_firewall, is_clone, is_mkdir]
+PREPARATION_STEPS = [is_archive, is_tar, is_run, is_firewall, is_clone, is_mkdir, is_node_install]
 
 
 def run_main(

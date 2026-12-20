@@ -60,6 +60,8 @@ from sandbox_support import (
     is_clone,
     is_firewall,
     is_mkdir,
+    is_node_install,
+    is_node_read,
     is_run,
     is_tar,
 )
@@ -141,6 +143,7 @@ def test_the_happy_path_runs_every_step_in_order(tmp_path, project):
             is_firewall,
             is_clone,
             is_mkdir,
+            is_node_install,
             is_identity,
             is_tee,
             is_run_script,
@@ -157,6 +160,27 @@ def test_the_happy_path_runs_every_step_in_order(tmp_path, project):
         ],
     )
     assert "--no-publish" in runner.matching(is_run_script)[0].args
+
+
+def test_a_new_run_reads_the_node_version_of_head_before_launching_the_coordinator(tmp_path, project):
+    runner = LaunchRunner()
+
+    launch_main(tmp_path, project, runner)
+
+    read = runner.matching(is_node_read)[0]
+    assert read.args[-1] == "HEAD:.nvmrc"
+    assert runner.calls.index(read) < runner.calls.index(runner.matching(is_node_install)[0])
+    assert runner.calls.index(runner.matching(is_node_install)[0]) < runner.calls.index(runner.matching(is_run_script)[0])
+
+
+def test_a_failed_node_step_exits_5_without_launching_the_coordinator(tmp_path, project, capsys):
+    runner = LaunchRunner(fail_when=is_node_install)
+
+    code = launch_main(tmp_path, project, runner)
+
+    assert code == launch.EXIT_INFRA
+    assert "'node'" in capsys.readouterr().err
+    assert not runner.matching(is_run_script)
 
 
 def test_the_host_fetch_creates_the_branch_without_checkout_and_with_fsck(tmp_path, project):
@@ -640,7 +664,7 @@ def test_the_launcher_delivers_one_step_per_preparation_step_with_the_viewer(tmp
     launch_main(tmp_path, project, runner)
 
     steps = delivered_steps(runner)
-    assert [step.step for step in steps] == ["snapshot", "docker_run", "firewall", "clone", "mkdir", "viewer"]
+    assert [step.step for step in steps] == ["snapshot", "docker_run", "firewall", "clone", "mkdir", "node", "viewer"]
     assert {step.result for step in steps} == {"ok"}
 
 
@@ -649,7 +673,7 @@ def test_the_launcher_delivers_no_viewer_step_without_the_viewer(tmp_path, proje
 
     launch_main(tmp_path, project, runner, extra=["--no-viewer"])
 
-    assert [step.step for step in delivered_steps(runner)] == ["snapshot", "docker_run", "firewall", "clone", "mkdir"]
+    assert [step.step for step in delivered_steps(runner)] == ["snapshot", "docker_run", "firewall", "clone", "mkdir", "node"]
 
 
 def test_the_steps_carry_no_host_path_command_or_token(tmp_path, project):

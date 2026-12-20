@@ -30,6 +30,7 @@ REQUIRED_DOMAINS = [
     "pypi.org",
     "files.pythonhosted.org",
     "registry.npmjs.org",
+    "nodejs.org",
 ]
 
 

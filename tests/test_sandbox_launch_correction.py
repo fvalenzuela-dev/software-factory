@@ -24,7 +24,7 @@ from launch_support import (  # noqa: F401 - ``project`` is a fixture used by na
     launch_main,
     project,
 )
-from sandbox_support import ENVIRON
+from sandbox_support import ENVIRON, is_node_read
 
 CORRECTION_ID = f"{JOB_ID}-c1"
 OBSERVATION = "falta validar el campo"
@@ -151,6 +151,16 @@ def test_a_launch_of_an_unsynced_correction_exits_2_before_docker(tmp_path, sync
 
     assert code == EXIT_USAGE
     assert runner.calls == []
+
+
+def test_a_correction_reads_the_node_version_of_the_branch_it_continues(tmp_path, synced):
+    runner = LaunchRunner()
+
+    launch_main(tmp_path, synced, runner, data=correction_data())
+
+    reads = runner.matching(is_node_read)
+    assert reads
+    assert reads[0].args[-1] == f"origin/{BRANCH}:.nvmrc"
 
 
 def test_a_request_without_continue_branch_still_needs_a_free_branch(tmp_path, synced, capsys):
