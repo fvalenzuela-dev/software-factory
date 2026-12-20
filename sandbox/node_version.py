@@ -74,7 +74,18 @@ def validate_spec(value: str, source: str = "version") -> str:
 
 
 def parse_version_file(text: str, source: str) -> str:
-    """Read the version of a ``.nvmrc`` or ``.node-version`` file (one line)."""
+    """Read the version of a ``.nvmrc`` or ``.node-version`` file (one line).
+
+    Args:
+        text: Content of the file.
+        source: File name, used in the error message.
+
+    Returns:
+        The normalized specification.
+
+    Raises:
+        NodeVersionError: If the value is not one of the accepted forms.
+    """
     return validate_spec(text.strip(), source)
 
 
@@ -155,9 +166,25 @@ def prepare_node(ctx: "Context", ref: str, collector: Optional[launch_steps.Step
 
 
 def install_declared_node(ctx: "Context", ref: str) -> Optional[str]:
-    """Read, validate and install the declared version (see ``prepare_node``)."""
+    """Read, validate and install the declared version (see ``prepare_node``).
+
+    Args:
+        ctx: Run context that executes commands in the container.
+        ref: Git reference whose files declare the version.
+
+    Returns:
+        ``None`` on success, or the failure message.
+    """
 
     def read_file(name: str) -> Optional[str]:
+        """Return the content of ``name`` at ``ref``, or ``None`` if the file does not exist.
+
+        Args:
+            name: Path of the file inside the repository.
+
+        Returns:
+            The file content, or ``None``.
+        """
         done = ctx.run_in_container(
             [*GIT_COMMAND, f"{ref}:{name}"], READ_TIMEOUT_S, user=docker_command.FACTORY_USER
         )

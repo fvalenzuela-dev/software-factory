@@ -39,6 +39,9 @@ SUCCESS_CODE = 0
 ARGUMENT_COUNT = 1
 READABLE_MODE = 0o755
 PARENT_PART = ".."
+EXTRACT_FILTER_KEY = "filter"
+EXTRACT_FILTER_VALUE = "data"
+DATA_FILTER_ATTRIBUTE = "data_filter"
 VERSION_PATTERN = re.compile(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)")
 SUMS_LINE_PATTERN = re.compile(r"([0-9a-f]{64}) [ *](\S+)")
 OPERATOR_CARET = "^"
@@ -59,6 +62,7 @@ NO_MATCH_MESSAGE = "no Node version in nodejs.org/dist/index.json satisfies '{sp
 INVALID_INDEX_MESSAGE = "{name} is not valid JSON"
 MISSING_SUM_MESSAGE = "{name} has no checksum line for {tarball}"
 MISMATCH_MESSAGE = "checksum mismatch for {tarball}: expected {expected}, got {actual}"
+DOWNLOAD_FAILED_MESSAGE = "{url}: {error}"
 UNSAFE_MEMBER_MESSAGE = "the tarball has an unsafe path: {name}"
 NO_ROOT_MESSAGE = "the tarball has no files"
 
@@ -68,7 +72,14 @@ class NodeInstallError(Exception):
 
 
 def parse_version(text: str) -> Optional[Version]:
-    """Return ``(major, minor, patch)`` of an index version such as ``v26.3.1``, or ``None``."""
+    """Parse a version of the index.
+
+    Args:
+        text: Version such as ``v26.3.1``.
+
+    Returns:
+        ``(major, minor, patch)``, or ``None`` if the text is not a version.
+    """
     match = VERSION_PATTERN.fullmatch(text)
     return None if match is None else (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
@@ -127,7 +138,17 @@ def resolve_version(spec: str, index: Sequence[Any]) -> str:
 
 
 def node_architecture(machine: str) -> str:
-    """Map ``platform.machine()`` to the name Node uses in its file names."""
+    """Map ``platform.machine()`` to the name Node uses in its file names.
+
+    Args:
+        machine: Value of ``platform.machine()``.
+
+    Returns:
+        ``x64`` or ``arm64``.
+
+    Raises:
+        NodeInstallError: If the architecture is not supported.
+    """
     if machine not in ARCHITECTURES:
         raise NodeInstallError(UNSUPPORTED_ARCH_MESSAGE.format(machine=machine))
     return ARCHITECTURES[machine]
@@ -152,7 +173,7 @@ def download(url: str, opener: Opener = lambda url, timeout: urllib.request.urlo
         with opener(url, DOWNLOAD_TIMEOUT_S) as response:
             body = response.read(MAX_DOWNLOAD_BYTES + 1)
     except OSError as error:
-        raise NodeInstallError(f"{url}: {error}") from error
+        raise NodeInstallError(DOWNLOAD_FAILED_MESSAGE.format(url=url, error=error)) from error
     if len(body) > MAX_DOWNLOAD_BYTES:
         raise NodeInstallError(TOO_BIG_MESSAGE.format(url=url, limit=MAX_DOWNLOAD_BYTES))
     return body
@@ -160,6 +181,13 @@ def download(url: str, opener: Opener = lambda url, timeout: urllib.request.urlo
 
 def expected_checksum(sums_text: str, tarball: str) -> str:
     """Return the sha256 that ``SHASUMS256.txt`` lists for ``tarball``.
+
+    Args:
+        sums_text: Content of ``SHASUMS256.txt``.
+        tarball: Exact file name to look for.
+
+    Returns:
+        The 64-digit hexadecimal checksum.
 
     Raises:
         NodeInstallError: If the file has no line for exactly that name.
@@ -171,24 +199,53 @@ def expected_checksum(sums_text: str, tarball: str) -> str:
     raise NodeInstallError(MISSING_SUM_MESSAGE.format(name=SUMS_NAME, tarball=tarball))
 
 
+def is_outside(path: str) -> bool:
+    """Tell whether a normalized relative path leaves its base folder."""
+    return path == PARENT_PART or path.startswith(PARENT_PART + os.sep)
+
+
+def is_unsafe_member(member: tarfile.TarInfo) -> bool:
+    """Tell whether extracting ``member`` could write outside the destination."""
+    if member.isdev() or Path(member.name).is_absolute() or PARENT_PART in Path(member.name).parts:
+        return True
+    if member.issym():
+        target = os.path.normpath(os.path.join(os.path.dirname(member.name), member.linkname))
+    elif member.islnk():
+        target = os.path.normpath(member.linkname)
+    else:
+        return False
+    return Path(member.linkname).is_absolute() or is_outside(target)
+
+
 def check_member_names(archive: tarfile.TarFile) -> None:
-    """Refuse absolute paths, ``..`` parts and links that leave the archive.
+    """Refuse unsafe members; it protects on its own when ``tarfile`` has no ``data`` filter.
+
+    Rejected: devices and FIFOs, absolute paths, ``..`` parts, symbolic links whose target leaves the
+    destination and hard links whose target (counted from the root of the archive) leaves it.
+
+    Args:
+        archive: Open archive to inspect.
 
     Raises:
         NodeInstallError: On the first unsafe member.
     """
     for member in archive.getmembers():
-        parts = Path(member.name).parts
-        unsafe = Path(member.name).is_absolute() or PARENT_PART in parts
-        if member.issym() or member.islnk():
-            target = os.path.normpath(os.path.join(os.path.dirname(member.name), member.linkname))
-            unsafe = unsafe or Path(member.linkname).is_absolute() or target.startswith(PARENT_PART)
-        if unsafe:
+        if is_unsafe_member(member):
             raise NodeInstallError(UNSAFE_MEMBER_MESSAGE.format(name=member.name))
 
 
 def extract_tarball(data: bytes, destination: Path) -> Path:
-    """Extract a Node tarball into ``destination`` and return the folder that holds ``bin/``.
+    """Extract a Node tarball into ``destination``.
+
+    The ``data`` extraction filter is used when ``tarfile`` has it (Python 3.12+ and security
+    backports); otherwise ``check_member_names`` is the only protection.
+
+    Args:
+        data: Content of the ``.tar.xz`` file.
+        destination: New folder to extract into.
+
+    Returns:
+        The folder that holds ``bin/``.
 
     Raises:
         NodeInstallError: If the tarball has unsafe paths or no files.
@@ -196,7 +253,10 @@ def extract_tarball(data: bytes, destination: Path) -> Path:
     destination.mkdir(parents=True)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
         check_member_names(archive)
-        archive.extractall(destination, filter="data")
+        options = (
+            {EXTRACT_FILTER_KEY: EXTRACT_FILTER_VALUE} if hasattr(tarfile, DATA_FILTER_ATTRIBUTE) else {}
+        )
+        archive.extractall(destination, **options)
     roots = sorted(destination.iterdir())
     if not roots:
         raise NodeInstallError(NO_ROOT_MESSAGE)
@@ -204,7 +264,12 @@ def extract_tarball(data: bytes, destination: Path) -> Path:
 
 
 def replace_prefix(source: Path, prefix: Path) -> None:
-    """Move the extracted folder to ``prefix``, replacing what was there, readable by every user."""
+    """Move the extracted folder to ``prefix``, replacing what was there, readable by every user.
+
+    Args:
+        source: Extracted folder.
+        prefix: Final installation folder.
+    """
     if prefix.exists():
         shutil.rmtree(prefix)
     prefix.parent.mkdir(parents=True, exist_ok=True)
@@ -218,7 +283,12 @@ def replace_prefix(source: Path, prefix: Path) -> None:
 
 
 def link_binaries(prefix: Path, bin_dir: Path) -> None:
-    """Link the binaries that exist in ``prefix/bin`` into ``bin_dir``, replacing old links."""
+    """Link the binaries that exist in ``prefix/bin`` into ``bin_dir``, replacing old links.
+
+    Args:
+        prefix: Installation folder.
+        bin_dir: Folder that receives the links.
+    """
     for name in LINKED_BINARIES:
         target = prefix / "bin" / name
         if not target.exists():
@@ -233,6 +303,14 @@ def install(
     spec: str, fetch: Fetcher, machine: str, prefix: Path, bin_dir: Path, work_dir: Path
 ) -> None:
     """Resolve, download, verify and install one Node version.
+
+    Args:
+        spec: Validated specification.
+        fetch: Downloads a URL and returns its body.
+        machine: Value of ``platform.machine()``.
+        prefix: Final installation folder.
+        bin_dir: Folder that receives the links.
+        work_dir: Folder for temporary files.
 
     Raises:
         NodeInstallError: On any failure; ``prefix`` and the links are untouched until the
@@ -270,6 +348,14 @@ def main(
     work_dir: Optional[Path] = None,
 ) -> int:
     """Entry point: ``node_install.py <version>``.
+
+    Args:
+        argv: Arguments without the program name; exactly the version specification.
+        fetch: Downloads a URL and returns its body.
+        machine: Value of ``platform.machine()``; the real one if ``None``.
+        prefix: Final installation folder.
+        bin_dir: Folder that receives the links.
+        work_dir: Folder for temporary files; a folder in the system temp folder if ``None``.
 
     Returns:
         ``0`` on success, ``2`` for a usage error and ``1`` for any other failure.

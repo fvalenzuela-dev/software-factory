@@ -19,7 +19,7 @@ RUN apt-get update \
 
 # Node for Claude Code only (exact version, official binary, checksum verified: the build fails if it does not
 # match). It lives in /opt/claude-node and is never put in the PATH, so the Node of the project is independent.
-ARG CLAUDE_NODE_VERSION=26.0.0
+ARG CLAUDE_NODE_VERSION=26.15.1
 RUN set -e; \
     case "$(dpkg --print-architecture)" in amd64) node_arch=x64 ;; arm64) node_arch=arm64 ;; *) echo "unsupported architecture" >&2; exit 1 ;; esac; \
     file="node-v${CLAUDE_NODE_VERSION}-linux-${node_arch}.tar.xz"; \
