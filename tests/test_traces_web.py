@@ -1864,3 +1864,15 @@ def test_a_resize_without_a_selected_run_draws_nothing_and_does_not_fail():
 
 def test_init_listens_to_resize():
     assert 'addEventListener("resize", onResize)' in function_body(read_traces(), "init")
+
+
+def test_node_step_shares_the_prepare_container_label_with_firewall_and_clone():
+    import launch_steps
+
+    text = read_traces()
+    table = re.search(r"const STEP_LABELS = \{(.*?)\};", text, re.S)
+    assert table is not None
+    labels = dict(re.findall(r"^\s*(\w+):\s*\"([^\"]*)\"", table.group(1), re.M))
+
+    assert labels[launch_steps.STEP_NODE] == "preparar contenedor"
+    assert labels[launch_steps.STEP_NODE] == labels["firewall"] == labels["clone"]

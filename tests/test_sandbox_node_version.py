@@ -315,3 +315,18 @@ def test_prepare_node_records_a_failed_node_step_for_an_invalid_version(tmp_path
     node_version.prepare_node(ctx, "HEAD", collector)
 
     assert [(step.step, step.result) for step in collector.steps] == [("node", "failed")]
+
+
+EVEN_LINE_MODULO = 2
+RETIRED_NODE_LINE = "20"
+
+
+def test_default_spec_is_an_even_lts_line_and_never_node_20():
+    default_major = int(node_version.DEFAULT_NODE_SPEC.split(".")[0])
+
+    assert not node_version.DEFAULT_NODE_SPEC.startswith(RETIRED_NODE_LINE)
+    assert default_major % EVEN_LINE_MODULO == 0
+
+
+def test_detect_spec_without_sources_returns_the_default_spec():
+    assert node_version.detect_spec(reader({})) == node_version.DEFAULT_NODE_SPEC
