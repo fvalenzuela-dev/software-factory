@@ -336,3 +336,7 @@ def test_default_spec_is_accepted_unchanged_by_the_validator():
     validated = node_version.validate_spec(node_version.DEFAULT_NODE_SPEC, "default")
 
     assert validated == node_version.DEFAULT_NODE_SPEC
+
+
+def test_default_spec_is_a_bare_major_number():
+    assert node_version.DEFAULT_NODE_SPEC.isdigit()
