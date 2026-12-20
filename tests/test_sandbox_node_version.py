@@ -330,3 +330,9 @@ def test_default_spec_is_an_even_lts_line_and_never_node_20():
 
 def test_detect_spec_without_sources_returns_the_default_spec():
     assert node_version.detect_spec(reader({})) == node_version.DEFAULT_NODE_SPEC
+
+
+def test_default_spec_is_accepted_unchanged_by_the_validator():
+    validated = node_version.validate_spec(node_version.DEFAULT_NODE_SPEC, "default")
+
+    assert validated == node_version.DEFAULT_NODE_SPEC
