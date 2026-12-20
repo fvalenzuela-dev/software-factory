@@ -22,8 +22,15 @@ STEP_DOCKER_RUN = "docker_run"
 STEP_FIREWALL = "firewall"
 STEP_CLONE = "clone"
 STEP_MKDIR = "mkdir"
+STEP_NODE = "node"
 STEP_VIEWER = "viewer"
-STEP_NAMES = (STEP_SNAPSHOT, STEP_DOCKER_RUN, STEP_FIREWALL, STEP_CLONE, STEP_MKDIR, STEP_VIEWER)
+STEP_NAMES = (STEP_SNAPSHOT, STEP_DOCKER_RUN, STEP_FIREWALL, STEP_CLONE, STEP_MKDIR, STEP_NODE, STEP_VIEWER)
+
+PREPARATION_TIMEOUT_S = 300.0
+PREPARATION_FAILED_MESSAGE = (
+    "error: preparation step '{step}' failed with exit code {code}; "
+    "no agent was launched and the container was kept for inspection"
+)
 
 RESULT_OK = "ok"
 RESULT_FAILED = "failed"

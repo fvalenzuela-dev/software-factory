@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, Optional
 import board
 import docker_command
 import experiments
+import node_version
 import plugin_snapshot
 import rescue
 import sandbox_config
@@ -384,7 +385,9 @@ def start_probe(ctx: experiments.Context, contract: Dict[str, Any], branch: str,
         ),
         ("clone", docker_command.clone_branch_args(config, branch)),
     ]
-    failure = experiments.run_preparation_steps(ctx, steps)
+    failure = experiments.run_preparation_steps(ctx, steps) or node_version.prepare_node(
+        ctx, experiments.DEFAULT_NODE_REF, None
+    )
     if failure:
         return fail_and_clean(ctx, folder, failure, False)
     install = contract.get(INSTALL_KEY)

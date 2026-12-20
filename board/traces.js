@@ -215,6 +215,7 @@ const STEP_LABELS = {
   firewall: "preparar contenedor",
   clone: "preparar contenedor",
   mkdir: "preparar contenedor",
+  node: "preparar contenedor",
   viewer: "preparar contenedor",
   create_branch: "rama",
   suite_base: "suite base",

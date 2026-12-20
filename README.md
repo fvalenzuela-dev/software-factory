@@ -89,6 +89,8 @@ $env:FABRICA_GH_TOKEN = Get-Secret -Name fabrica-gh-token -AsPlainText
    docker build -t fabrica-sandbox "<installPath>/sandbox"
    ```
 
+   Reconstruya la imagen también tras actualizar la fábrica si cambió `sandbox/Dockerfile`; la última versión trae su propio Node para Claude Code. Cada corrida instala en el contenedor la versión de Node que declara el proyecto (`.nvmrc`, `.node-version` o `engines.node` de `package.json`; sin ninguna, Node 26) desde nodejs.org con el checksum verificado (detalle en [`docs/sandbox.md`](./docs/sandbox.md#imagen)).
+
 3. Con los alias de «Credenciales» exportados, abra `claude` en el proyecto donde quiere el cambio y lance:
 
    ```

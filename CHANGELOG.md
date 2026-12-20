@@ -4,6 +4,14 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+### Cambiado
+
+- El sandbox instala en el contenedor la versión de Node que declara el proyecto (`.nvmrc`, `.node-version` o `engines.node`; por defecto Node 26) en lanzar, corregir y `probar --aislado`, antes de ejecutar código de la rama, y ya no usa el Node 20 de Debian. Claude Code usa su propio Node en `/opt/claude-node`. **Hay que reconstruir la imagen** (`docker build -t fabrica-sandbox sandbox/`).
+
+### Seguridad
+
+- El Node del proyecto se descarga del binario oficial de `nodejs.org` (ahora en la lista del cortafuegos) con el checksum de `SHASUMS256.txt` verificado; la versión se valida con un patrón estricto y viaja como argumento, nunca por un shell. Un checksum distinto aborta la preparación sin lanzar agentes.
+
 ## [1.5.1] - 2026-12-14
 
 ### Corregido

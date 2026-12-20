@@ -9,3 +9,4 @@ uploads.github.com
 pypi.org
 files.pythonhosted.org
 registry.npmjs.org
+nodejs.org

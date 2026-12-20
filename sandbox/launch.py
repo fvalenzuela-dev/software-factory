@@ -139,6 +139,7 @@ RESCUED_BY_RESCUE = RESCUE_COMMAND
 BUNDLE_FILE_NAME = "rama.bundle"
 BUNDLE_DIR = "/tmp/rescue"
 BUNDLE_CONTAINER_PATH = f"{BUNDLE_DIR}/{BUNDLE_FILE_NAME}"
+NODE_REF_TEMPLATE = "origin/{branch}"
 BRANCH_REF_TEMPLATE = "refs/heads/{branch}"
 REMOTE_BRANCH_REF_TEMPLATE = "refs/remotes/origin/{branch}"
 START_TIP_KEY = "start_tip"
@@ -1898,7 +1899,8 @@ def launch_run(options: argparse.Namespace, services: Services) -> int:
         save_result(record, {**base, "status": STATUS_FINISHED, "exit_code": EXIT_INFRA, "report": ctx.mask(failure)})
         experiments.discard_snapshot(snapshot)
         return EXIT_INFRA
-    failure = experiments.start_container(ctx, collector)
+    node_ref = NODE_REF_TEMPLATE.format(branch=parsed.branch) if parsed.is_correction else experiments.DEFAULT_NODE_REF
+    failure = experiments.start_container(ctx, collector, node_ref)
     if failure:
         print(failure, file=sys.stderr)
         print(PREPARATION_KEPT_MESSAGE.format(container=container), file=sys.stderr)
