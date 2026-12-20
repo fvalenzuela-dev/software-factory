@@ -323,3 +323,98 @@ def test_download_reads_the_body_of_an_official_url():
 
     assert node_install.download(INDEX_URL, opener) == b"body"
     assert seen == [(INDEX_URL, node_install.DOWNLOAD_TIMEOUT_S)]
+
+
+@pytest.mark.parametrize("spec", [">=26.0.0", "^26.0.0", "~26.0.0", "26.0.0"])
+def test_a_version_exactly_at_the_floor_satisfies_the_spec(spec):
+    assert node_install.spec_matcher(spec)((26, 0, 0))
+
+
+def archive_with(info: tarfile.TarInfo) -> tarfile.TarFile:
+    """Return an in-memory archive that holds only ``info``."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        archive.addfile(info)
+    buffer.seek(0)
+    return tarfile.open(fileobj=buffer, mode="r")
+
+
+def link_info(kind: bytes, name: str, target: str) -> tarfile.TarInfo:
+    info = tarfile.TarInfo(name)
+    info.type = kind
+    info.linkname = target
+    return info
+
+
+@pytest.mark.parametrize(
+    "kind, name, target",
+    [
+        (tarfile.LNKTYPE, f"{ROOT_DIR}/lib/hard", "../outside"),
+        (tarfile.LNKTYPE, f"{ROOT_DIR}/lib/hard", "/etc/passwd"),
+        (tarfile.SYMTYPE, f"{ROOT_DIR}/lib/soft", "../../../outside"),
+        (tarfile.SYMTYPE, f"{ROOT_DIR}/lib/soft", "/etc"),
+    ],
+)
+def test_links_that_leave_the_extraction_folder_are_rejected(kind, name, target):
+    with archive_with(link_info(kind, name, target)) as archive:
+        with pytest.raises(node_install.NodeInstallError) as error:
+            node_install.check_member_names(archive)
+
+    assert name in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "kind, name, target",
+    [
+        (tarfile.LNKTYPE, f"{ROOT_DIR}/bin/hard", f"{ROOT_DIR}/bin/node"),
+        (tarfile.SYMTYPE, f"{ROOT_DIR}/bin/npm", "../lib/npm/bin/npm-cli.js"),
+    ],
+)
+def test_links_that_stay_inside_the_extraction_folder_are_accepted(kind, name, target):
+    with archive_with(link_info(kind, name, target)) as archive:
+        node_install.check_member_names(archive)
+
+
+@pytest.mark.parametrize("kind", [tarfile.FIFOTYPE, tarfile.CHRTYPE, tarfile.BLKTYPE])
+def test_devices_and_fifos_are_rejected(kind):
+    info = tarfile.TarInfo(f"{ROOT_DIR}/dev/thing")
+    info.type = kind
+
+    with archive_with(info) as archive:
+        with pytest.raises(node_install.NodeInstallError) as error:
+            node_install.check_member_names(archive)
+
+    assert f"{ROOT_DIR}/dev/thing" in str(error.value)
+
+
+def test_a_hard_link_that_escapes_is_rejected_without_the_data_filter(paths, monkeypatch):
+    monkeypatch.delattr(tarfile, "data_filter", raising=False)
+    info = link_info(tarfile.LNKTYPE, f"{ROOT_DIR}/lib/hard", "../outside")
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:xz") as archive:
+        archive.addfile(info)
+
+    assert run_install("26", FakeNet(buffer.getvalue()), paths) != 0
+    assert not (paths[0] / "lib").exists()
+
+
+def test_a_good_tarball_installs_without_the_data_filter(paths, monkeypatch):
+    monkeypatch.delattr(tarfile, "data_filter", raising=False)
+
+    assert run_install("26", FakeNet(make_tarball()), paths) == 0
+    assert (paths[0] / "bin" / "node").is_file()
+
+
+def test_a_body_of_exactly_the_size_limit_is_accepted(monkeypatch):
+    monkeypatch.setattr(node_install, "MAX_DOWNLOAD_BYTES", 10)
+
+    assert node_install.download(INDEX_URL, lambda url, timeout: io.BytesIO(b"a" * 10)) == b"a" * 10
+
+
+def test_a_body_one_byte_over_the_size_limit_is_rejected(monkeypatch):
+    monkeypatch.setattr(node_install, "MAX_DOWNLOAD_BYTES", 10)
+
+    with pytest.raises(node_install.NodeInstallError) as error:
+        node_install.download(INDEX_URL, lambda url, timeout: io.BytesIO(b"a" * 11))
+
+    assert INDEX_URL in str(error.value)
