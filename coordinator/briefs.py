@@ -95,6 +95,11 @@ ONE_LINE_LIMIT = EVIDENCE_LIMIT
 COMMIT_FORM_FORMAT = (
     "test{scope}: 🔴 revisión {k}: …; feat{scope}: 🟢 revisión {k}: …; refactor{scope}: 🔵 revisión {k}: …"
 )
+CORRECTION_COMMIT_FORM_FORMAT = (
+    "la primera ronda va sin revisión <k>: (el ámbito {scope} ya distingue los commits nuevos); "
+    "pruebas de caracterización: test{scope}: … (sin 🔴); código nuevo: test{scope}: 🔴 … antes de feat{scope}: 🟢 …; "
+    "forma: refactor{scope}: 🔵 …; documentación: docs{scope}: …"
+)
 LINE_BREAK = verdicts.LINE_BREAK
 SECTION_SEPARATOR = "\n\n"
 TITLE_FORMAT = "# {title}"
@@ -511,6 +516,8 @@ def implementer_brief(
         facts = [(FACT_PLAN_PATH, plan_path)] + common + [(FACT_TDD, _flag(tdd))]
         blocks = []
     facts.extend(_correction_facts(request, base_sha))
+    if request.is_correction:
+        facts.append((FACT_COMMIT_FORM, CORRECTION_COMMIT_FORM_FORMAT.format(scope=commit_scope(request))))
     previous_facts, previous_blocks = _previous_failures_parts(previous_failures)
     facts.extend(previous_facts)
     blocks.extend(previous_blocks)

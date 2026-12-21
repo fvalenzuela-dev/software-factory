@@ -4,6 +4,12 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [1.5.3] - 2026-12-21
+
+### Corregido
+
+- La compuerta TDD ya no devuelve la primera ronda de una corrida de corrección que trae solo pruebas de caracterización, refactor o documentación (un `feat`/`fix` sigue exigiendo su 🔴 antes), el mensaje de commit de ronda futura dice el rótulo correcto y el encargo del implementer en una corrección trae la forma de los commits.
+
 ## [1.5.2] - 2026-12-21
 
 ### Cambiado

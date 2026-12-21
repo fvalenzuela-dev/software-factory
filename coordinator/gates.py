@@ -57,7 +57,11 @@ UNTOUCHED_DIRTY_MESSAGE = "Quedaron cambios versionados sin commitear: {paths}."
 TDD_CHECKED = "asuntos, ámbitos, rondas y archivos de los commits de la etapa"
 TDD_NO_COMMITS_MESSAGE = "La etapa no tiene commits."
 TDD_INVALID_SUBJECT_MESSAGE = "El commit {sha} no tiene la forma tipo(ámbito): asunto con el ámbito {scope} y un tipo válido."
-TDD_FUTURE_ROUND_MESSAGE = "El commit {sha} es de la ronda {commit_round}, pero la ronda actual es la {round_k}."
+TDD_FUTURE_ROUND_MESSAGE = (
+    "El commit {sha} es de la ronda {commit_round}, pero la ronda actual es la {round_k}: {hint}."
+)
+TDD_FIRST_ROUND_HINT = "en la primera ronda los commits van sin revisión <n>:"
+TDD_LATER_ROUND_HINT = "use revisión {round_k}: en el asunto"
 TDD_NO_ROUND_COMMITS_MESSAGE = "No hay commits de la ronda {round_k} (revisión {round_k}:)."
 TDD_CODE_NOT_ALLOWED_MESSAGE = "El commit {sha} cambia código, pero la etapa no lleva TDD: solo se permiten docs y chore."
 TDD_GREEN_WITHOUT_RED_MESSAGE = "El commit {sha} (verde) no tiene un rojo anterior en su ronda."
@@ -275,7 +279,7 @@ def phase_pairs(commits: Sequence[git_client.Commit], scope: str, round_k: int) 
 
 
 def check_tdd(
-    commits: Sequence[git_client.Commit], scope: str, tdd_required: bool, round_k: int,
+    commits: Sequence[git_client.Commit], scope: str, tdd_required: bool, round_k: int, correction: bool = False,
 ) -> GateResult:
     """Check the TDD structure of ``<base>..HEAD`` (not that the tests fail for the right reason).
 
@@ -284,6 +288,9 @@ def check_tdd(
         scope: Exact commit scope with its parentheses, such as ``(id-E1)`` or ``(id)``.
         tdd_required: Whether the work has code; if not, only ``docs`` and ``chore`` are valid.
         round_k: Current round: 0 for the first implementation, ``k`` of ``revisión <k>:`` after.
+        correction: Whether the run continues an existing branch; then the first round does not need the
+            red/green pair (it may be only characterization tests, refactor or docs), but a green commit
+            still needs an earlier red one.
 
     Returns:
         ``return`` with every violation (short sha in each reason), or ``pass``.
@@ -302,7 +309,10 @@ def check_tdd(
             continue
         commit_round = _commit_round(item.subject)
         if commit_round > round_k:
-            returned.append(TDD_FUTURE_ROUND_MESSAGE.format(sha=sha, commit_round=commit_round, round_k=round_k))
+            hint = TDD_FIRST_ROUND_HINT if round_k == FIRST_ROUND else TDD_LATER_ROUND_HINT.format(round_k=round_k)
+            returned.append(
+                TDD_FUTURE_ROUND_MESSAGE.format(sha=sha, commit_round=commit_round, round_k=round_k, hint=hint)
+            )
             continue
         rounds_with_commits.add(commit_round)
         commit_type = match.group("type")
@@ -318,7 +328,7 @@ def check_tdd(
                 returned.append(TDD_GREEN_WITHOUT_RED_MESSAGE.format(sha=sha))
     if commits and round_k not in rounds_with_commits:
         returned.append(TDD_NO_ROUND_COMMITS_MESSAGE.format(round_k=round_k))
-    if tdd_required and commits:
+    if tdd_required and commits and not correction:
         if FIRST_ROUND not in reds:
             returned.append(TDD_MISSING_PHASE_MESSAGE.format(phase=TDD_PHASE_RED))
         if FIRST_ROUND not in greens:

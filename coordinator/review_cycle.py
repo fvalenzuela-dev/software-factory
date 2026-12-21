@@ -289,7 +289,7 @@ def check_implementation(
     scope = briefs.commit_scope(review.request)
     _gated(
         tools, results, gates.GATE_TDD, stage, iteration,
-        lambda: gates.check_tdd(commits, scope, tdd_required, round_k),
+        lambda: gates.check_tdd(commits, scope, tdd_required, round_k, correction=review.request.is_correction),
     )
     _gated(
         tools, results, gates.GATE_PATHS, stage, iteration,
