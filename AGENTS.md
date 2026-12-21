@@ -59,7 +59,7 @@ Todo código se desarrolla con la regla `T-12` de [`testing-standards`](./skills
 3. Los revisores reciben el SHA base de la etapa y su número, y verifican el rango `<base>..HEAD`; el `test-reviewer` (solo con código) comprueba la evidencia TDD y corre la suite una vez en `HEAD` (`T-12`).
 4. Cuando la etapa se aprueba **no hay commit de aprobación** (el plan es local) y la corrida termina: el resultado es la rama y el PR.
 
-Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:` (`<k>` es la ronda de corrección que lleva el coordinador, D90, y no el `i<k>` de los veredictos). Casos especiales en `T-12`. En el [camino directo](#camino-directo) (sin plan) el ámbito es `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …`, `refactor(<id>): 🔵 …`.
+Convención de commits: `test(<TICKET>-E<N>): 🔴 …`, `feat(<TICKET>-E<N>): 🟢 …` (o `fix`), `refactor(<TICKET>-E<N>): 🔵 …`; las correcciones tras un rechazo empiezan por `revisión <k>:` (`<k>` es la ronda de corrección que lleva el coordinador, D90, y no el `i<k>` de los veredictos). En la primera ronda de una corrida de corrección (`continue_branch`) la compuerta no exige el par rojo/verde (caracterización, refactor y docs valen; un `feat`/`fix` sigue necesitando su 🔴). Casos especiales en `T-12`. En el [camino directo](#camino-directo) (sin plan) el ámbito es `<id>` sin `-E<N>`: `test(<id>): 🔴 …`, `feat(<id>): 🟢 …`, `refactor(<id>): 🔵 …`.
 
 ## Documentación viva
 
