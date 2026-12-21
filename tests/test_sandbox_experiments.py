@@ -39,6 +39,8 @@ from sandbox_support import (
     is_clone,
     is_firewall,
     is_mkdir,
+    is_node_install,
+    is_node_read,
     is_run,
     is_stop_or_remove,
     is_tar,
@@ -1179,14 +1181,66 @@ def test_run_preparation_steps_without_a_collector_runs_the_same_commands(tmp_pa
     assert [call.args for call in runner.calls] == [["a"], ["c"]]
 
 
-def test_start_container_records_docker_run_firewall_clone_and_mkdir(tmp_path: Path):
+def test_start_container_records_docker_run_firewall_clone_mkdir_and_node(tmp_path: Path):
     ctx = copy_context(tmp_path, FakeRunner())
     collector = make_collector()
 
     failure = experiments.start_container(ctx, collector)
 
     assert failure is None
-    assert [step.step for step in collector.steps] == ["docker_run", "firewall", "clone", "mkdir"]
+    assert [step.step for step in collector.steps] == ["docker_run", "firewall", "clone", "mkdir", "node"]
+
+
+def test_start_container_runs_node_after_the_firewall_and_the_clone(tmp_path: Path):
+    runner = FakeRunner()
+    ctx = copy_context(tmp_path, runner)
+
+    experiments.start_container(ctx)
+
+    firewall = runner.find(is_firewall)
+    clone = runner.find(is_clone)
+    read = runner.find(is_node_read)
+    install = runner.find(is_node_install)
+    assert firewall < clone < read < install
+    assert runner.calls[read].args[-1] == "HEAD:.nvmrc"
+
+
+def test_start_container_reads_the_version_from_the_given_ref(tmp_path: Path):
+    runner = FakeRunner()
+    ctx = copy_context(tmp_path, runner)
+
+    experiments.start_container(ctx, node_ref="origin/feature/x")
+
+    assert runner.matching(is_node_read)[0].args[-1] == "origin/feature/x:.nvmrc"
+
+
+def test_a_failed_node_step_stops_the_preparation_and_reports_it(tmp_path: Path):
+    runner = FakeRunner(fail_when=is_node_install)
+    ctx = copy_context(tmp_path, runner)
+    collector = make_collector()
+
+    failure = experiments.start_container(ctx, collector)
+
+    assert failure == experiments.PREPARATION_FAILED_MESSAGE.format(step="node", code=FAILED_CODE)
+    assert [(step.step, step.result) for step in collector.steps][-1] == ("node", "failed")
+
+
+def test_an_invalid_declared_version_stops_the_preparation_without_installing(tmp_path: Path):
+    runner = FakeRunner()
+    original = runner.answer_other
+
+    def answer(arguments):
+        if is_node_read(arguments) and arguments[-1].endswith(":.nvmrc"):
+            return experiments.CommandOutput(0, "26; id\n", "")
+        return original(arguments)
+
+    runner.answer_other = answer
+    ctx = copy_context(tmp_path, runner)
+
+    failure = experiments.start_container(ctx)
+
+    assert failure is not None and ".nvmrc" in failure
+    assert not runner.has(is_node_install)
 
 
 def test_snapshot_plugin_records_one_snapshot_step_for_the_archive_and_the_untar(tmp_path: Path):

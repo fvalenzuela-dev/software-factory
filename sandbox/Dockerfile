@@ -4,8 +4,9 @@ FROM python:3.15-slim
 ENV DEBIAN_FRONTEND=noninteractive
 
 # System packages: git, sqlite3, iptables and coreutils (timeout) for the
-# factory, nodejs/npm to install Claude Code, and the GitHub CLI from the
-# official GitHub apt repository. No sudo, so the factory user cannot escalate.
+# factory, xz-utils (to unpack the Node tarball) and libatomic1 (needed by the Node binary) and the GitHub CLI from the official GitHub apt repository. Node is
+# not installed from apt: Claude Code gets its own Node below and each run
+# installs the Node version its project declares (sandbox/node_install.py). No sudo, so the factory user cannot escalate.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
     && mkdir -p -m 755 /etc/apt/keyrings \
@@ -13,12 +14,33 @@ RUN apt-get update \
     && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
     && apt-get update \
-    && apt-get install -y --no-install-recommends git sqlite3 gh iptables coreutils nodejs npm \
+    && apt-get install -y --no-install-recommends git sqlite3 gh iptables coreutils xz-utils libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Claude Code CLI, pinned to the version validated in Phase 0.
-RUN npm install -g @anthropic-ai/claude-code@2.1.337 \
-    && npm cache clean --force
+# Node for Claude Code only (exact version, official binary, checksum verified: the build fails if it does not
+# match). It lives in /opt/claude-node and is never put in the PATH, so the Node of the project is independent.
+ARG CLAUDE_NODE_VERSION=26.15.1
+RUN set -e; \
+    case "$(dpkg --print-architecture)" in amd64) node_arch=x64 ;; arm64) node_arch=arm64 ;; *) echo "unsupported architecture" >&2; exit 1 ;; esac; \
+    file="node-v${CLAUDE_NODE_VERSION}-linux-${node_arch}.tar.xz"; \
+    cd /tmp; \
+    curl -fsSLO "https://nodejs.org/dist/v${CLAUDE_NODE_VERSION}/${file}"; \
+    curl -fsSLO "https://nodejs.org/dist/v${CLAUDE_NODE_VERSION}/SHASUMS256.txt"; \
+    grep " ${file}\$" SHASUMS256.txt | sha256sum -c -; \
+    mkdir -p /opt/claude-node; \
+    tar -xJf "${file}" -C /opt/claude-node --strip-components=1; \
+    chmod -R a+rX /opt/claude-node; \
+    rm -f "${file}" SHASUMS256.txt
+
+# Claude Code CLI, pinned to the version validated in Phase 0, installed with its own npm (a script that needs node in
+# the PATH, so the PATH is extended only inside this instruction). The package ships a native binary that npm links as
+# /opt/claude-node/bin/claude; /usr/local/bin/claude is a wrapper that runs it by absolute path.
+RUN export PATH=/opt/claude-node/bin:$PATH \
+    && /opt/claude-node/bin/npm install --global --prefix /opt/claude-node @anthropic-ai/claude-code@2.1.337 \
+    && /opt/claude-node/bin/npm cache clean --force \
+    && printf '#!/bin/sh\nexec /opt/claude-node/bin/claude "$@"\n' > /usr/local/bin/claude \
+    && chmod 755 /usr/local/bin/claude \
+    && mkdir -p /opt/node-project
 
 # Test runner and coverage tools (fixed versions): the coordinator measures the suite and the diff coverage with them.
 # uv is only used to install mutmut below.

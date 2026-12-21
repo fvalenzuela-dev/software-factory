@@ -16,7 +16,7 @@ Si `${CLAUDE_PLUGIN_ROOT}` no aparece reemplazado por una ruta, busca el `instal
 - **Advertencia:** el código de la rama corre sin aislamiento y con las credenciales de la persona. Antes de correr, muestra el contrato (`install` y `command`) y esta advertencia; si la persona no lo ve claro, pregúntale antes de lanzar.
 - **`--terminar`:** apaga solo el proceso de la prueba y borra su worktree (`git worktree remove --force`); la carpeta de la persona no cambia.
 - **`--mal "<observación>"`:** la prueba salió mal; apaga la prueba local en curso y arma el pedido de corrección de esa misma rama (ver el paso 1).
-- **`--aislado`:** el flujo de siempre, en un contenedor sin tokens (`detener` lo apaga).
+- **`--aislado`:** el flujo de siempre, en un contenedor sin tokens (`detener` lo apaga); la rama corre con la versión de Node que declara (`.nvmrc`, `.node-version` o `engines.node`) o, si no declara ninguna, con Node 26.
 
 ## 1. Probar
 

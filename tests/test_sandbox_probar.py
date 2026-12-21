@@ -28,9 +28,12 @@ from sandbox_support import (
     FIXED_NOW,
     GITHUB_TOKEN,
     GITHUB_VALUE,
+    MISSING_FILE_CODE,
     is_clone,
     is_exec,
     is_firewall,
+    is_node_install,
+    is_node_read,
     is_run,
 )
 
@@ -67,6 +70,8 @@ class ProbeRunner:
         self.environments.append(dict(env))
         if self.fail_when is not None and self.fail_when(arguments):
             return experiments.CommandOutput(FAILED, "", "simulated failure")
+        if is_node_read(arguments):
+            return experiments.CommandOutput(MISSING_FILE_CODE, "", "fatal: path does not exist")
         if "tail" in arguments:
             return experiments.CommandOutput(0, self.log_text, "")
         return experiments.CommandOutput(0, "", "")
@@ -165,6 +170,37 @@ def test_a_valid_contract_runs_docker_run_firewall_clone_install_and_command_in_
     assert "-d" in command
     order = [calls.index(step) for step in (run_call, firewall, clone, install, command)]
     assert order == sorted(order)
+
+
+def test_node_is_installed_after_the_clone_and_before_install(project):
+    make_valid_branch(project)
+    runner = ProbeRunner()
+
+    run_probar(project, runner)
+
+    calls = runner.argument_lists
+    clone = next(args for args in calls if is_clone(args))
+    read = next(args for args in calls if is_node_read(args))
+    node = next(args for args in calls if is_node_install(args))
+    install, command = shell_steps(runner)
+    assert read[-1] == "HEAD:.nvmrc"
+    assert user_of(node) == "root"
+    order = [calls.index(step) for step in (clone, read, node, install, command)]
+    assert order == sorted(order)
+
+
+def test_a_failed_node_step_exits_5_without_install_or_command(project, capsys):
+    make_valid_branch(project)
+    runner = ProbeRunner(fail_when=is_node_install)
+
+    code = run_probar(project, runner)
+
+    calls = runner.argument_lists
+    assert code == FAILED
+    assert "'node'" in capsys.readouterr().err
+    assert shell_steps(runner) == []
+    assert any(is_stop(args) for args in calls)
+    assert any(is_remove(args) for args in calls)
 
 
 def test_a_run_id_is_resolved_to_the_branch_of_its_result(project):
@@ -289,7 +325,7 @@ def test_a_probe_that_never_answers_exits_5_shows_the_app_log_and_removes_the_co
     assert any(is_remove(args) for args in calls)
 
 
-@pytest.mark.parametrize("failing", [is_run, is_firewall, is_clone])
+@pytest.mark.parametrize("failing", [is_run, is_firewall, is_clone, is_node_install])
 def test_a_failed_preparation_step_exits_5_and_removes_the_container(project, capsys, failing):
     make_valid_branch(project)
     runner = ProbeRunner(fail_when=failing)

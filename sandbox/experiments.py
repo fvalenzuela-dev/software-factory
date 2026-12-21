@@ -38,6 +38,7 @@ import claude_command
 import docker_command
 import experiment_checks
 import launch_steps
+import node_version
 import plugin_snapshot
 import rescue
 import sandbox_config
@@ -65,12 +66,13 @@ OPT_IN_EXPERIMENTS = ("E13", "E14")
 VIEWER_EXPERIMENT_ID = "E10"
 DEFAULT_VIEWER_PORT = trace_server.DEFAULT_PORT
 HTTP_TIMEOUT_S = 10.0
+DEFAULT_NODE_REF = "HEAD"
 FIREWALL_SCRIPT = f"{docker_command.PLUGIN_MOUNT_POINT}/sandbox/firewall.py"
-ROOT_USER = "root"
+ROOT_USER = docker_command.ROOT_USER
 
 COMMAND_NOT_FOUND_CODE = 127
 COMMAND_TIMEOUT_CODE = 124
-PREPARATION_TIMEOUT_S = 300.0
+PREPARATION_TIMEOUT_S = launch_steps.PREPARATION_TIMEOUT_S
 RESCUE_TIMEOUT_S = 120.0
 UID_TIMEOUT_S = 30.0
 DETAIL_LIMIT = 500
@@ -116,11 +118,9 @@ STEP_BY_LABEL = {
     "firewall": launch_steps.STEP_FIREWALL,
     "clone": launch_steps.STEP_CLONE,
     "mkdir": launch_steps.STEP_MKDIR,
+    "node": launch_steps.STEP_NODE,
 }
-PREPARATION_FAILED_MESSAGE = (
-    "error: preparation step '{step}' failed with exit code {code}; "
-    "no agent was launched and the container was kept for inspection"
-)
+PREPARATION_FAILED_MESSAGE = launch_steps.PREPARATION_FAILED_MESSAGE
 SAVED_MESSAGE = "results saved at {path}"
 SUMMARY_LINE = "{id}: {status} - {detail}"
 
@@ -773,8 +773,13 @@ def run_preparation_steps(
     return None
 
 
-def start_container(ctx: Context, collector: Optional[launch_steps.StepCollector] = None) -> Optional[str]:
-    """Start the container, apply the firewall and clone the repo (none of them receives a token).
+def start_container(
+    ctx: Context, collector: Optional[launch_steps.StepCollector] = None, node_ref: str = DEFAULT_NODE_REF
+) -> Optional[str]:
+    """Start the container, apply the firewall, clone the repo and install the Node of the project.
+
+    None of the steps receives a token. The Node step runs after the clone and before any code
+    of the branch runs.
 
     The first step that fails stops the preparation; the container is left as it is for inspection
     and no agent is launched.
@@ -782,13 +787,14 @@ def start_container(ctx: Context, collector: Optional[launch_steps.StepCollector
     Args:
         ctx: Shared context whose plugin snapshot is ready.
         collector: Receives one measured step per command, if given.
+        node_ref: Git ref of the clone whose Node version files are read.
 
     Returns:
         An error message, or ``None`` if the container is ready.
     """
     config = ctx.config
     clone, make_harness = docker_command.clone_args(config)
-    return run_preparation_steps(
+    failure = run_preparation_steps(
         ctx,
         [
             ("docker run", docker_command.run_args(config)),
@@ -801,6 +807,7 @@ def start_container(ctx: Context, collector: Optional[launch_steps.StepCollector
         ],
         collector,
     )
+    return failure or node_version.prepare_node(ctx, node_ref, collector)
 
 
 def prepare_container(

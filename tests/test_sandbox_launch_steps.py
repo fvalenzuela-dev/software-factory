@@ -116,6 +116,14 @@ def test_parse_steps_keeps_only_the_valid_steps():
     assert [step.step for step in launch_steps.parse_steps(text)] == ["mkdir"]
 
 
+def test_the_node_step_is_a_known_step_and_parse_steps_keeps_it():
+    text = document(valid_item(step="node"), valid_item(step="mkdir"))
+
+    assert launch_steps.STEP_NODE == "node"
+    assert launch_steps.STEP_NAMES.index("node") == launch_steps.STEP_NAMES.index("mkdir") + 1
+    assert [step.step for step in launch_steps.parse_steps(text)] == ["node", "mkdir"]
+
+
 def test_parse_steps_rejects_each_invalid_field():
     invalid = [
         valid_item(step="unknown"),

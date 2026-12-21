@@ -31,6 +31,7 @@ from sandbox_support import (
     FakeRunner,
     is_backup,
     is_exec,
+    is_node_install,
     read_results,
     results_by_id,
     run_main,
@@ -91,8 +92,8 @@ class FactoryRunner(FakeRunner):
 
 
 def after_preparation(runner: FakeRunner) -> List[Call]:
-    """Return every call after the working clone was prepared."""
-    return runner.calls[runner.find(lambda args: "mkdir" in args and "-p" in args) + 1 :]
+    """Return every call after the working clone and the project Node were prepared."""
+    return runner.calls[runner.find(is_node_install) + 1 :]
 
 
 def run_factory(tmp_path: Path, runner: FakeRunner, ids: str = "E13") -> Dict[str, Dict[str, Any]]:
