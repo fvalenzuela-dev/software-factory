@@ -28,6 +28,8 @@ Parte de la documentación técnica del harness; el resumen y las reglas para ag
 
 ## Camino directo (detalle)
 
+Los pedidos que no cambian el repo (preguntas, git) no son de ningún camino: ni el directo ni el completo.
+
 Los criterios (un solo objetivo, tamaño, requisitos claros, sin decisiones de diseño, fuera de zonas sensibles y sin plan pedido), el aviso y el caso de los cambios de comportamiento de agentes o skills de este repo dejaron de estar escritos en un prompt (la coordinación pasa a Python, Fase 2); los umbrales están en las constantes de [`board/board.py`](../board/board.py), que `diff-check` mide. El procedimiento (rama, controles, revisión liviana de un solo `reviewer` sin `test-reviewer`, combinación de veredictos con 3 rechazos como tope y fin "no aceptada" si el cambio crece más allá de los umbrales) lo escribirá Python en la Fase 2. Con código, TDD estricto con ámbito `<id>` sin `-E<N>` (`T-12`); solo documentación o configuración, el `reviewer` revisa igual los criterios del encargo, la coherencia y `R-09`, sin los controles de TDD (nunca se aprueba sola).
 
 ## Tope de devoluciones y lectura del veredicto
