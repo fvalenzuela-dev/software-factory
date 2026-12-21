@@ -477,3 +477,89 @@ def test_summary_exists_is_true_only_for_a_summary_in_the_tip_of_the_branch(sync
 
     assert launch.summary_exists(synced, BRANCH, CORRECTION_ID, board.run_git) is True
     assert launch.summary_exists(synced, BRANCH, f"{JOB_ID}-c2", board.run_git) is False
+
+
+# ---------------------------------------------------------------- stored result of a correction run
+
+CORRECTION_RUN_ID = f"{CORRECTION_ID}-20261220-201931"
+DESCRIBES_NO_RUN = "no describe una corrida válida"
+
+
+def write_correction_result(project, **overrides):
+    """Write the ``resultado.json`` of a correction run (job with suffix, branch of ``continue_branch``)."""
+    folder = project / ".harness" / "corridas" / CORRECTION_RUN_ID
+    folder.mkdir(parents=True, exist_ok=True)
+    data = {
+        "run_id": CORRECTION_RUN_ID,
+        "job_id": CORRECTION_ID,
+        "branch": BRANCH,
+        "container": f"fabrica-{CORRECTION_RUN_ID}",
+        "status": "finished",
+        "exit_code": 0,
+        "publish": {"requested": True, "mode": "pull_request", "pushed": True, "pr_url": "https://github.com/o/r/pull/3"},
+        **overrides,
+    }
+    (folder / "resultado.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def write_registered_request(project, **overrides):
+    """Write the request of the correction in ``.harness/pedidos/`` as ``corregir`` does."""
+    folder = project / ".harness" / board.REQUESTS_DIR_NAME
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{CORRECTION_ID}.json").write_text(json.dumps(correction_data(**overrides)), encoding="utf-8")
+
+
+def test_status_of_a_correction_run_with_the_stored_continue_branch_prints_the_branch_and_the_pr(project, capsys):
+    write_correction_result(project, continue_branch=BRANCH)
+
+    code = launch.main(["estado", CORRECTION_RUN_ID, "--repo", str(project)], runner=LaunchRunner())
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert BRANCH in out and "https://github.com/o/r/pull/3" in out
+
+
+def test_status_of_a_correction_run_stored_before_continue_branch_existed_uses_its_registered_request(project, capsys):
+    write_correction_result(project)
+    write_registered_request(project)
+
+    code = launch.main(["estado", CORRECTION_RUN_ID, "--repo", str(project)], runner=LaunchRunner())
+
+    assert code == 0
+    assert BRANCH in capsys.readouterr().out
+
+
+def test_rescatar_of_a_correction_run_accepts_the_branch_of_continue_branch(project, capsys):
+    write_correction_result(project, continue_branch=BRANCH)
+    runner = LaunchRunner(container_status=None)
+
+    code = launch.main(["rescatar", CORRECTION_RUN_ID, "--repo", str(project)], runner=runner, environ={})
+
+    assert code == EXIT_USAGE
+    assert DESCRIBES_NO_RUN not in capsys.readouterr().err
+
+
+def test_status_refuses_a_branch_that_is_neither_the_job_nor_the_registered_continue_branch(project, capsys):
+    write_correction_result(project, branch="feature/otra", continue_branch=BRANCH)
+
+    code = launch.main(["estado", CORRECTION_RUN_ID, "--repo", str(project)], runner=LaunchRunner())
+
+    assert code == EXIT_USAGE
+    assert "no corresponde" in capsys.readouterr().err
+
+
+def test_status_refuses_a_correction_job_without_any_registered_continue_branch(project, capsys):
+    write_correction_result(project)
+
+    code = launch.main(["estado", CORRECTION_RUN_ID, "--repo", str(project)], runner=LaunchRunner())
+
+    assert code == EXIT_USAGE
+    assert "no corresponde" in capsys.readouterr().err
+
+
+def test_a_correction_launch_stores_its_continue_branch_in_the_result(tmp_path, synced):
+    launch_main(tmp_path, synced, LaunchRunner(), data=correction_data())
+
+    results = list((synced / ".harness" / "corridas").glob("*/resultado.json"))
+    assert len(results) == 1
+    assert json.loads(results[0].read_text(encoding="utf-8"))["continue_branch"] == BRANCH

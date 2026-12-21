@@ -1886,6 +1886,8 @@ def launch_run(options: argparse.Namespace, services: Services) -> int:
     start_tip = ref_tip(repo, BRANCH_REF_TEMPLATE.format(branch=parsed.branch), git) if parsed.is_correction else None
     if start_tip is not None:
         base = {**base, START_TIP_KEY: start_tip}
+    if parsed.continue_branch is not None:
+        base = {**base, request_module.FIELD_CONTINUE_BRANCH: parsed.continue_branch}
     record = RunRecord(ctx, repo, run_folder, run_id, parsed.id, parsed.branch, base, plan, start_tip)
     save_result(record, {**base, "status": STATUS_RUNNING, "exit_code": None})
     print(START_MESSAGE.format(run_id=run_id, container=container, repo=repo))
@@ -1947,12 +1949,37 @@ def typed_value(ctx: experiments.Context, value: Any, kind: type) -> Any:
     return ctx.mask(value) if isinstance(value, str) else value
 
 
-def read_stored_result(path: Path, run_id: str) -> Tuple[Dict[str, Any], str, str]:
+def registered_continue_branch(stored: Dict[str, Any], repo: Optional[Path], job_id: str) -> Optional[str]:
+    """Give the ``continue_branch`` registered for a run: its result first, then its request in ``.harness/pedidos/``.
+
+    Args:
+        stored: The ``resultado.json`` of the run.
+        repo: Project folder on the host, or ``None`` to skip the request file.
+        job_id: Job of the run (the request file is named after it).
+
+    Returns:
+        The branch a correction run continued, or ``None`` for a normal run or when nothing registers it.
+    """
+    value = stored.get(request_module.FIELD_CONTINUE_BRANCH)
+    if value is None and repo is not None:
+        request_path = repo / board.HARNESS_DIR_NAME / board.REQUESTS_DIR_NAME / REQUEST_FILE_TEMPLATE.format(id=job_id)
+        try:
+            registered = schema_check.read_json(str(request_path))
+        except (ValueError, OSError):
+            return None
+        value = registered.get(request_module.FIELD_CONTINUE_BRANCH) if isinstance(registered, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def read_stored_result(path: Path, run_id: str, repo: Optional[Path] = None) -> Tuple[Dict[str, Any], str, str]:
     """Read and validate the ``resultado.json`` of a run (once, as untrusted input).
+
+    The branch must be the one of the job or, in a correction run, the registered ``continue_branch``.
 
     Args:
         path: The file.
         run_id: Identifier of the run asked for.
+        repo: Project folder on the host, where the request of an old correction run is looked up.
 
     Returns:
         The document, its ``job_id`` and its ``branch``.
@@ -1973,7 +2000,8 @@ def read_stored_result(path: Path, run_id: str) -> Tuple[Dict[str, Any], str, st
         expected = board.plan_job_id(branch)
     except board.BoardError as error:
         raise LaunchError(RESCUE_RESULT_INVALID_MESSAGE.format(path=path, detail=error)) from error
-    if expected != job_id or not run_id_matches(run_id, job_id):
+    continued = registered_continue_branch(stored, repo, job_id)
+    if (expected != job_id and branch != continued) or not run_id_matches(run_id, job_id):
         detail = RESCUE_MISMATCH.format(branch=branch, job_id=job_id, run_id=run_id)
         raise LaunchError(RESCUE_RESULT_INVALID_MESSAGE.format(path=path, detail=detail))
     return stored, job_id, branch
@@ -1994,7 +2022,9 @@ def rescue_run(options: argparse.Namespace, services: Services) -> int:
     """
     try:
         location = run_location(options)
-        stored, job_id, branch = read_stored_result(location.run_folder / RESULT_FILE_NAME, location.run_id)
+        stored, job_id, branch = read_stored_result(
+            location.run_folder / RESULT_FILE_NAME, location.run_id, location.repo
+        )
     except LaunchError as error:
         print(ERROR_MESSAGE.format(detail=error), file=sys.stderr)
         return EXIT_USAGE
@@ -2030,6 +2060,9 @@ def rescue_run(options: argparse.Namespace, services: Services) -> int:
     start_tip = start_tip if isinstance(start_tip, str) else None
     if start_tip is not None:
         base = {**base, START_TIP_KEY: start_tip}
+    continued = registered_continue_branch(stored, repo, job_id)
+    if continued is not None:
+        base = {**base, request_module.FIELD_CONTINUE_BRANCH: continued}
     record = RunRecord(ctx, repo, run_folder, run_id, job_id, branch, base, None, start_tip)
     finish = finish_or_cut(record, services.git, True)
     if finish is None:
@@ -2330,7 +2363,7 @@ def status_run(options: argparse.Namespace, services: Services) -> int:
     lines: List[str] = []
     if os.path.lexists(result_path):
         try:
-            stored, _, branch = read_stored_result(result_path, run_id)
+            stored, _, branch = read_stored_result(result_path, run_id, location.repo)
         except LaunchError as error:
             print(ERROR_MESSAGE.format(detail=error), file=sys.stderr)
             return EXIT_USAGE
@@ -2372,7 +2405,7 @@ def resolve_probe_branch(options: argparse.Namespace, services: Services) -> str
     branch = target
     result_path = output_dir / target / RESULT_FILE_NAME
     if board.is_safe_run_id(target) and os.path.lexists(result_path):
-        branch = read_stored_result(result_path, target)[2]
+        branch = read_stored_result(result_path, target, repo)[2]
     elif board.is_safe_run_id(target) and not branch_exists(repo, target, services.git):
         raise LaunchError(PROBE_TARGET_MESSAGE.format(target=target, path=output_dir, repo=repo))
     if not branch_exists(repo, branch, services.git):
@@ -2399,7 +2432,7 @@ def stored_run_branch(options: argparse.Namespace, target: str) -> Optional[str]
     if not (board.is_safe_run_id(target) and os.path.lexists(result_path)):
         return None
     try:
-        return read_stored_result(result_path, target)[2]
+        return read_stored_result(result_path, target, repo)[2]
     except LaunchError as error:
         raise probar_local.LocalError(str(error)) from error
 
