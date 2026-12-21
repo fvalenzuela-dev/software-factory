@@ -20,7 +20,7 @@ import tarfile
 import tempfile
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, List, Optional, Sequence, Set, Tuple
 
 import node_version
 
@@ -199,29 +199,62 @@ def expected_checksum(sums_text: str, tarball: str) -> str:
     raise NodeInstallError(MISSING_SUM_MESSAGE.format(name=SUMS_NAME, tarball=tarball))
 
 
-def is_outside(path: str) -> bool:
-    """Tell whether a normalized relative path leaves its base folder."""
-    return path == PARENT_PART or path.startswith(PARENT_PART + os.sep)
+def walks_through_symlink(path: str, symlinks: Set[str]) -> bool:
+    """Tell whether resolving ``path`` leaves the destination or stops at a symlink of the archive.
+
+    Each component is resolved on its own, so ``a/b/..`` is unsafe when ``a/b`` is a symlink.
+
+    Args:
+        path: Relative path whose parts are walked one by one.
+        symlinks: Normalized names of every symbolic link of the archive.
+
+    Returns:
+        ``True`` if a ``..`` climbs above the destination or any visited prefix is a symlink.
+    """
+    stack: List[str] = []
+    for part in Path(path).parts:
+        if part == PARENT_PART:
+            if not stack:
+                return True
+            stack.pop()
+            continue
+        stack.append(part)
+        if "/".join(stack) in symlinks:
+            return True
+    return False
 
 
-def is_unsafe_member(member: tarfile.TarInfo) -> bool:
-    """Tell whether extracting ``member`` could write outside the destination."""
+def is_unsafe_member(member: tarfile.TarInfo, symlinks: Set[str]) -> bool:
+    """Tell whether extracting ``member`` could write outside the destination.
+
+    Args:
+        member: Member to inspect.
+        symlinks: Normalized names of every symbolic link of the archive.
+
+    Returns:
+        ``True`` for devices, absolute paths, ``..`` parts, members under a symlink, and links whose
+        target is absolute, leaves the destination or goes through (or is) a symlink.
+    """
     if member.isdev() or Path(member.name).is_absolute() or PARENT_PART in Path(member.name).parts:
         return True
+    parent = os.path.dirname(os.path.normpath(member.name))
+    if walks_through_symlink(parent, symlinks):
+        return True
     if member.issym():
-        target = os.path.normpath(os.path.join(os.path.dirname(member.name), member.linkname))
+        target = os.path.join(os.path.dirname(member.name), member.linkname)
     elif member.islnk():
-        target = os.path.normpath(member.linkname)
+        target = member.linkname
     else:
         return False
-    return Path(member.linkname).is_absolute() or is_outside(target)
+    return Path(member.linkname).is_absolute() or walks_through_symlink(target, symlinks)
 
 
 def check_member_names(archive: tarfile.TarFile) -> None:
-    """Refuse unsafe members; it protects on its own when ``tarfile`` has no ``data`` filter.
+    """Refuse unsafe members before extracting; it is the only protection without the ``data`` filter.
 
-    Rejected: devices and FIFOs, absolute paths, ``..`` parts, symbolic links whose target leaves the
-    destination and hard links whose target (counted from the root of the archive) leaves it.
+    Rejected: devices and FIFOs, absolute paths, ``..`` parts, members stored under a symbolic link,
+    symbolic links whose target is absolute, leaves the destination or goes through (or is) another
+    symbolic link, and hard links whose target (counted from the root of the archive) does the same.
 
     Args:
         archive: Open archive to inspect.
@@ -229,8 +262,10 @@ def check_member_names(archive: tarfile.TarFile) -> None:
     Raises:
         NodeInstallError: On the first unsafe member.
     """
-    for member in archive.getmembers():
-        if is_unsafe_member(member):
+    members = archive.getmembers()
+    symlinks = {os.path.normpath(member.name) for member in members if member.issym()}
+    for member in members:
+        if is_unsafe_member(member, symlinks):
             raise NodeInstallError(UNSAFE_MEMBER_MESSAGE.format(name=member.name))
 
 

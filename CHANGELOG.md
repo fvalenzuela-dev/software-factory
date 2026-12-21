@@ -10,7 +10,7 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ### Corregido
 
-- La extracción del Node del proyecto funciona también en Python 3.9 (usa el filtro `data` de `tarfile` solo si existe) y la validación propia rechaza dispositivos, FIFOs y enlaces duros o simbólicos que salgan de la carpeta. El Node de Claude Code pasa a 26.15.1.
+- La extracción del Node del proyecto funciona también en Python 3.9 (usa el filtro `data` de `tarfile` solo si existe) y la validación propia rechaza dispositivos, FIFOs, rutas absolutas o con `..`, miembros guardados bajo un enlace simbólico y enlaces duros o simbólicos cuyo destino sea absoluto, salga de la carpeta o pase por otro enlace simbólico. El Node de Claude Code pasa a 26.15.1.
 
 ### Seguridad
 
