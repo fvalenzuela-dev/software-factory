@@ -4,6 +4,12 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ## [Sin publicar]
 
+## [1.5.3] - 2026-12-21
+
+### Corregido
+
+- La compuerta TDD ya no devuelve la primera ronda de una corrida de corrección que trae solo pruebas de caracterización, refactor o documentación (un `feat`/`fix` sigue exigiendo su 🔴 antes), el mensaje de commit de ronda futura dice el rótulo correcto y el encargo del implementer en una corrección trae la forma de los commits.
+
 ## [1.5.2] - 2026-12-21
 
 ### Cambiado
@@ -12,7 +18,6 @@ Todos los cambios relevantes del harness se registran aquí. El formato sigue [K
 
 ### Corregido
 
-- La compuerta TDD ya no devuelve la primera ronda de una corrida de corrección que trae solo pruebas de caracterización, refactor o documentación (un `feat`/`fix` sigue exigiendo su 🔴 antes), el mensaje de commit de ronda futura dice el rótulo correcto y el encargo del implementer en una corrección trae la forma de los commits.
 - La imagen del sandbox construye y `claude` arranca: se agregan `xz-utils` y `libatomic1`, y el envoltorio `/usr/local/bin/claude` ejecuta el binario nativo `/opt/claude-node/bin/claude` en vez del antiguo `cli.js`.
 - La extracción del Node del proyecto funciona también en Python 3.9 (usa el filtro `data` de `tarfile` solo si existe) y la validación propia rechaza dispositivos, FIFOs, rutas absolutas o con `..`, miembros guardados bajo un enlace simbólico y enlaces duros o simbólicos cuyo destino sea absoluto, salga de la carpeta o pase por otro enlace simbólico. El Node de Claude Code pasa a 26.15.1.
 
