@@ -1259,6 +1259,8 @@ def test_the_implementer_brief_of_a_correction_has_the_commit_form_without_the_r
     assert "test{}: ".format(scope) in line
     assert "refactor{}: 🔵".format(scope) in line
     assert "docs{}: ".format(scope) in line
+    assert "(sin 🔴)" in line
+    assert "feat{}: 🟢".format(scope) in line
 
 
 @pytest.mark.parametrize("name", ["implementer", "direct"])
