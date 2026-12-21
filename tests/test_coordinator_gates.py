@@ -169,7 +169,9 @@ def green(scope="x-E1", extra="", kind="feat", sha="2"):
     return commit(sha, f"{kind}({scope}): 🟢 {extra}codigo", ("src/a.py",))
 
 
-def tdd(commits, scope=STAGE_SCOPE, required=True, round_k=0):
+def tdd(commits, scope=STAGE_SCOPE, required=True, round_k=0, correction=False):
+    if correction:
+        return gates.check_tdd(commits, scope, required, round_k, correction=True)
     return gates.check_tdd(commits, scope, required, round_k)
 
 
@@ -704,7 +706,7 @@ def test_tdd_messages_are_exact():
     )
     future = commit("3", "refactor(x-E1): 🔵 revisión 3: forma", ("a.py",))
     assert tdd([red(), green(), future], round_k=2).reasons == (
-        "El commit 3333333 es de la ronda 3, pero la ronda actual es la 2.",
+        "El commit 3333333 es de la ronda 3, pero la ronda actual es la 2: use revisión 2: en el asunto.",
         "No hay commits de la ronda 2 (revisión 2:).",
     )
     assert tdd([commit("2", "feat(x-E1): 🟢 a")], required=False).reasons == (
@@ -720,6 +722,68 @@ def test_tdd_messages_are_exact():
         "La primera ronda no tiene un commit verde.",
     )
     assert gates.TDD_CHECKED == "asuntos, ámbitos, rondas y archivos de los commits de la etapa"
+
+
+CHARACTERIZATION = ("3", "test(x-E1): caracterización", ("tests/test_a.py",))
+GUIDE = ("4", "docs(x-E1): guía", ("README.md",))
+
+
+def test_a_correction_first_round_with_characterization_and_docs_passes():
+    result = tdd([commit(*CHARACTERIZATION), commit(*GUIDE)], correction=True)
+
+    assert result.outcome == gates.OUTCOME_PASS
+    assert result.reasons == ()
+
+
+def test_a_correction_first_round_with_only_a_refactor_passes():
+    result = tdd([commit("5", "refactor(x-E1): 🔵 forma", ("src/a.py",))], correction=True)
+
+    assert result.outcome == gates.OUTCOME_PASS
+
+
+def test_a_correction_first_round_still_returns_a_green_without_red():
+    result = tdd([green()], correction=True)
+
+    assert result.reasons == ("El commit 2222222 (verde) no tiene un rojo anterior en su ronda.",)
+
+
+def test_a_correction_first_round_still_returns_a_red_that_touches_code():
+    result = tdd([red(files=("src/a.py",)), green()], correction=True)
+
+    assert result.reasons == ("El commit rojo 1111111 toca archivos que no son de pruebas: src/a.py.",)
+
+
+def test_a_correction_first_round_with_red_and_green_passes():
+    assert tdd([red(), green()], correction=True).outcome == gates.OUTCOME_PASS
+
+
+def test_a_normal_run_still_needs_red_and_green_with_only_docs():
+    result = tdd([commit(*GUIDE)])
+
+    assert result.reasons == (
+        "La primera ronda no tiene un commit rojo.",
+        "La primera ronda no tiene un commit verde.",
+    )
+
+
+def test_a_normal_run_does_not_relax_characterization_plus_docs():
+    result = tdd([commit(*CHARACTERIZATION), commit(*GUIDE)])
+
+    assert result.reasons == (
+        "La primera ronda no tiene un commit rojo.",
+        "La primera ronda no tiene un commit verde.",
+    )
+
+
+def test_the_future_round_message_says_the_first_round_goes_without_the_revision_mark():
+    future = commit("6", "test(x-E1): 🔴 revisión 1: p", ("tests/t.py",))
+
+    result = tdd([future], round_k=0)
+
+    assert result.reasons[0] == (
+        "El commit 6666666 es de la ronda 1, pero la ronda actual es la 0: "
+        "en la primera ronda los commits van sin revisión <n>:."
+    )
 
 
 def test_tdd_data_counts_commits_and_round():

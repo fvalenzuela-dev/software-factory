@@ -56,6 +56,8 @@ HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"
 NEW_HEAD_SHA = "89abcdef0123456789abcdef0123456789abcdef"
 JOB_ID = "campo-telefono"
 COMPLETE_SCOPE = "(campo-telefono-E1)"
+CORRECTION_SLUG = "campo-telefono-c1"
+CORRECTION_SCOPE = "(campo-telefono-c1-E1)"
 DIRECT_SCOPE = "(campo-telefono)"
 MEASURE_TIMEOUT = 120.0
 PLAN_FILES = ("src/a.py",)
@@ -104,9 +106,12 @@ def good_commits(scope, rounds=1):
     return items
 
 
-def make_request(path="completo"):
+def make_request(path="completo", correction=False):
     data = json.loads(REQUEST_FIXTURE.read_text(encoding="utf-8"))
     data["path"] = path
+    if correction:
+        data["slug"] = CORRECTION_SLUG
+        data["continue_branch"] = BRANCH
     return request.parse_request(data)
 
 
@@ -146,13 +151,13 @@ class Cycle:
     """Real launcher, meter, log and round around the fake runner, control, trace, board, git and measures."""
 
     def __init__(self, tmp_path, outputs, path="completo", with_test_reviewer=False, hooks=None,
-                 launcher_override=None, board_class=None, tdd=True):
+                 launcher_override=None, board_class=None, tdd=True, correction=False):
         self.root = str(tmp_path / "repo")
         os.makedirs(self.root)
         direct = path == "directo"
-        self.scope = DIRECT_SCOPE if direct else COMPLETE_SCOPE
+        self.scope = DIRECT_SCOPE if direct else (CORRECTION_SCOPE if correction else COMPLETE_SCOPE)
         review = review_round.ReviewSetup(
-            make_request(path), None if direct else PLAN_PATH, BASE_SHA, BRANCH, False, with_test_reviewer, None
+            make_request(path, correction), None if direct else PLAN_PATH, BASE_SHA, BRANCH, False, with_test_reviewer, None
         )
         self.setup = review_cycle.CycleSetup(
             review=review, tdd=None if direct else tdd,
@@ -219,9 +224,9 @@ def spy_check_tdd(monkeypatch):
     calls = []
     real = gates.check_tdd
 
-    def wrapper(commits, scope, tdd_required, round_k):
+    def wrapper(commits, scope, tdd_required, round_k, **kwargs):
         calls.append({"scope": scope, "tdd_required": tdd_required, "round_k": round_k})
-        return real(commits, scope, tdd_required, round_k)
+        return real(commits, scope, tdd_required, round_k, **kwargs)
 
     monkeypatch.setattr(gates, "check_tdd", wrapper)
     return calls
@@ -515,6 +520,34 @@ def test_a_correction_without_the_revision_mark_is_sent_back_again(tmp_path):
     assert "No hay commits de la ronda 1" in cycle.prompt(3)
     assert fact(cycle.prompt(3), briefs.FACT_ROUND) == "2"
     assert facts(cycle.prompt(3), briefs.FACT_VERDICT_FILE) == []
+
+
+def test_a_correction_run_with_characterization_tests_and_docs_reaches_the_review(tmp_path):
+    cycle = Cycle(tmp_path, ["Informe", APPROVED], correction=True)
+    cycle.git.commit_list = [
+        commit("test{}: caracterización".format(CORRECTION_SCOPE), "tests/test_a.py"),
+        commit("docs{}: guía".format(CORRECTION_SCOPE), "README.md"),
+    ]
+
+    outcome = cycle.run()
+
+    assert outcome.result == board.RESULT_APPROVED
+    assert outcome.returns == 0
+    assert [call["iteration"] for call in cycle.board.named("review_start")] == [1]
+
+
+def test_a_correction_run_with_a_green_without_red_is_sent_back_by_the_tdd_gate(tmp_path):
+    cycle = Cycle(
+        tmp_path, ["Informe", "Informe 2", APPROVED], correction=True,
+        hooks=[None, set_commits(good_commits(CORRECTION_SCOPE, 2)), None],
+    )
+    cycle.git.commit_list = [commit("feat{}: 🟢 código".format(CORRECTION_SCOPE), "src/a.py")]
+
+    outcome = cycle.run()
+
+    assert outcome.returns == 1
+    assert "no tiene un rojo anterior" in cycle.prompt(1)
+    assert [call["iteration"] for call in cycle.board.named("review_start")] == [1]
 
 
 def test_two_gate_returns_and_one_rejection_make_three_and_nothing_else_is_launched(tmp_path):

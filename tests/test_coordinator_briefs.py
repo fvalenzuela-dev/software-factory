@@ -1247,3 +1247,20 @@ def test_a_normal_run_brief_has_no_correction_fact(name):
     text = all_briefs(make_request())[name]
 
     assert CORRECTION_FACT not in text
+
+
+def test_the_implementer_brief_of_a_correction_has_the_commit_form_without_the_revision_mark():
+    text = all_briefs(make_correction())["implementer"]
+
+    line = next(line for line in text.split("\n") if line.startswith("- Forma de los commits"))
+    scope = briefs.commit_scope(make_correction())
+    assert scope in line
+    assert "sin revisión <k>:" in line
+    assert "test{}: ".format(scope) in line
+    assert "refactor{}: 🔵".format(scope) in line
+    assert "docs{}: ".format(scope) in line
+
+
+@pytest.mark.parametrize("name", ["implementer", "direct"])
+def test_a_normal_implementer_brief_has_no_commit_form_fact(name):
+    assert "Forma de los commits" not in all_briefs(make_request())[name]
