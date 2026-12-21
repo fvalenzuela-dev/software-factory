@@ -19,10 +19,13 @@ PRIVILEGED_USERS = ("root", "0")
 SECRET_WORDS = ("TOKEN", "KEY", "SECRET", "PASSWORD")
 CLAUDE_CODE_VERSION = "2.1.337"
 CLAUDE_PACKAGE = "@anthropic-ai/claude-code"
-REQUIRED_PACKAGES = ("git", "sqlite3", "gh", "iptables", "coreutils")
+REQUIRED_PACKAGES = ("git", "sqlite3", "gh", "iptables", "coreutils", "xz-utils", "libatomic1")
 FORBIDDEN_PACKAGE = "sudo"
 CLAUDE_NODE_DIR = "/opt/claude-node"
 PROJECT_NODE_DIR = "/opt/node-project"
+CLAUDE_BINARY = f"{CLAUDE_NODE_DIR}/bin/claude"
+CLAUDE_NODE_PATH_PREFIX = f"PATH={CLAUDE_NODE_DIR}/bin:$PATH"
+OBSOLETE_ENTRY_POINT = "cli.js"
 EXACT_VERSION_PATTERN = re.compile(r"CLAUDE_NODE_VERSION=26\.\d+\.\d+\b")
 USERADD_PATTERN = re.compile(r"useradd\b.*-u 1000\b.*\bfactory\b")
 SETUID_REMOVAL_PATTERN = re.compile(r"find / -xdev -perm /6000 -type f -exec chmod a-s \{\} \+")
@@ -137,11 +140,19 @@ def test_claude_code_is_installed_with_its_own_npm():
     assert not any(line.startswith("RUN npm ") for line in installs)
 
 
-def test_the_claude_command_runs_with_the_absolute_path_of_its_own_node():
+def test_the_claude_command_runs_the_native_binary_installed_by_npm():
     wrappers = [line for line in instructions_named("RUN") if "/usr/local/bin/claude" in line]
 
     assert wrappers
-    assert f"{CLAUDE_NODE_DIR}/bin/node" in wrappers[0]
+    assert f"exec {CLAUDE_BINARY}" in wrappers[0]
+    assert OBSOLETE_ENTRY_POINT not in wrappers[0]
+
+
+def test_the_npm_install_finds_the_node_of_claude_code_only_in_its_own_instruction():
+    installs = [line for line in instructions_named("RUN") if CLAUDE_PACKAGE in line]
+
+    assert installs
+    assert all(CLAUDE_NODE_PATH_PREFIX in line for line in installs)
 
 
 def test_the_path_is_not_changed_for_claude_code():
