@@ -340,6 +340,7 @@ def archive_with(info: tarfile.TarInfo) -> tarfile.TarFile:
 
 
 def link_info(kind: bytes, name: str, target: str) -> tarfile.TarInfo:
+    """Build a link member of the given ``kind`` that points to ``target``."""
     info = tarfile.TarInfo(name)
     info.type = kind
     info.linkname = target
@@ -418,3 +419,138 @@ def test_a_body_one_byte_over_the_size_limit_is_rejected(monkeypatch):
         node_install.download(INDEX_URL, lambda url, timeout: io.BytesIO(b"a" * 11))
 
     assert INDEX_URL in str(error.value)
+
+
+def build_tarball(members: List[tarfile.TarInfo]) -> bytes:
+    """Build a ``.tar.xz`` that holds only ``members`` (no file contents)."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:xz") as archive:
+        for info in members:
+            archive.addfile(info)
+    return buffer.getvalue()
+
+
+def folder_info(name: str) -> tarfile.TarInfo:
+    """Build a folder member."""
+    info = tarfile.TarInfo(name)
+    info.type = tarfile.DIRTYPE
+    info.mode = 0o755
+    return info
+
+
+def open_archive(members: List[tarfile.TarInfo]) -> tarfile.TarFile:
+    """Return an in-memory archive that holds ``members``."""
+    return tarfile.open(fileobj=io.BytesIO(build_tarball(members)), mode="r:xz")
+
+
+def test_chained_symlinks_that_climb_out_are_rejected_without_the_data_filter(tmp_path, monkeypatch):
+    monkeypatch.delattr(tarfile, "data_filter", raising=False)
+    escaped = tarfile.TarInfo(f"{ROOT_DIR}/d/escaped.txt")
+    members = [
+        folder_info(ROOT_DIR),
+        folder_info(f"{ROOT_DIR}/a"),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/a/b", ".."),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/c", "a/b/.."),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/d", "c/.."),
+        escaped,
+    ]
+    destination = tmp_path / "dest"
+
+    with pytest.raises(node_install.NodeInstallError):
+        node_install.extract_tarball(build_tarball(members), destination)
+
+    assert not (tmp_path / "escaped.txt").exists()
+
+
+def test_a_member_under_a_symlinked_folder_is_rejected():
+    members = [
+        folder_info(f"{ROOT_DIR}/real"),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/lib", "real"),
+        tarfile.TarInfo(f"{ROOT_DIR}/lib/file.txt"),
+    ]
+
+    with open_archive(members) as archive:
+        with pytest.raises(node_install.NodeInstallError) as error:
+            node_install.check_member_names(archive)
+
+    assert f"{ROOT_DIR}/lib/file.txt" in str(error.value)
+
+
+def test_a_member_under_a_symlink_listed_after_it_in_the_archive_is_rejected():
+    members = [
+        tarfile.TarInfo(f"{ROOT_DIR}/lib/file.txt"),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/lib", "real"),
+    ]
+
+    with open_archive(members) as archive:
+        with pytest.raises(node_install.NodeInstallError):
+            node_install.check_member_names(archive)
+
+
+def test_a_hard_link_that_goes_through_a_symlink_is_rejected():
+    members = [
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/s", "bin"),
+        link_info(tarfile.LNKTYPE, f"{ROOT_DIR}/h", f"{ROOT_DIR}/s/node"),
+    ]
+
+    with open_archive(members) as archive:
+        with pytest.raises(node_install.NodeInstallError) as error:
+            node_install.check_member_names(archive)
+
+    assert f"{ROOT_DIR}/h" in str(error.value)
+
+
+def test_a_link_to_another_symlink_is_rejected():
+    members = [
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/a", "bin"),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/b", "a"),
+    ]
+
+    with open_archive(members) as archive:
+        with pytest.raises(node_install.NodeInstallError) as error:
+            node_install.check_member_names(archive)
+
+    assert f"{ROOT_DIR}/b" in str(error.value)
+
+
+def test_the_layout_of_the_official_tarball_is_accepted():
+    members = [
+        folder_info(ROOT_DIR),
+        folder_info(f"{ROOT_DIR}/bin"),
+        tarfile.TarInfo(f"{ROOT_DIR}/bin/node"),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/bin/npm", "../lib/node_modules/npm/bin/npm-cli.js"),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/bin/npx", "../lib/node_modules/npm/bin/npx-cli.js"),
+        link_info(tarfile.SYMTYPE, f"{ROOT_DIR}/bin/corepack", "../lib/node_modules/corepack/dist/corepack.js"),
+        folder_info(f"{ROOT_DIR}/lib/node_modules/npm/bin"),
+        tarfile.TarInfo(f"{ROOT_DIR}/lib/node_modules/npm/bin/npm-cli.js"),
+    ]
+
+    with open_archive(members) as archive:
+        node_install.check_member_names(archive)
+
+
+def test_a_failed_request_is_reported_with_the_address_and_the_cause():
+    def opener(url, timeout):
+        raise OSError("connection reset")
+
+    with pytest.raises(node_install.NodeInstallError) as error:
+        node_install.download(INDEX_URL, opener)
+
+    assert str(error.value) == node_install.DOWNLOAD_FAILED_MESSAGE.format(
+        url=INDEX_URL, error="connection reset"
+    )
+
+
+def test_the_download_asks_for_one_byte_more_than_the_limit(monkeypatch):
+    monkeypatch.setattr(node_install, "MAX_DOWNLOAD_BYTES", 10)
+    asked: List[int] = []
+
+    class Body(io.BytesIO):
+        def read(self, size=-1):
+            asked.append(size)
+            return super().read(size)
+
+    with pytest.raises(node_install.NodeInstallError):
+        node_install.download(INDEX_URL, lambda url, timeout: Body(b"a" * 50))
+
+    assert asked == [11]
